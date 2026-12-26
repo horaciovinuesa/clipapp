@@ -4,6 +4,7 @@ import { useState, useMemo, useRef } from 'react';
 import Image from 'next/image';
 import Layout from '../components/Layout';
 import AreaWeatherCard from './AreaWeatherCard';
+import { useWeatherData } from './useWeatherData';
 import { PROVINCIAS, CLIMBING_ZONES } from '@/lib/climbingAreas';
 import { 
   CloudSun, 
@@ -18,8 +19,52 @@ import {
   HelpCircle,
   Mountain,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Clock,
+  RefreshCw
 } from 'lucide-react';
+
+function formatLastUpdated(isoString: string | null): string | null {
+  if (!isoString) return null;
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return null;
+
+  const timeZone = 'America/Argentina/Cordoba';
+  const todayAr = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
+  const dateAr = new Intl.DateTimeFormat('en-CA', { timeZone }).format(date);
+
+  const timeFormatted = new Intl.DateTimeFormat('es-AR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+    timeZone,
+  }).format(date);
+
+  if (todayAr === dateAr) {
+    return timeFormatted;
+  }
+
+  const dayFormatted = new Intl.DateTimeFormat('es-AR', {
+    day: '2-digit',
+    month: '2-digit',
+    timeZone,
+  }).format(date);
+
+  return `${dayFormatted} ${timeFormatted}`;
+}
+
+function formatShortHourMinute(isoString: string | null): string | null {
+  if (!isoString) return null;
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat('es-AR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'America/Argentina/Cordoba',
+  }).format(date);
+}
 
 export default function ClimaPage() {
   const [selectedProvinceId, setSelectedProvinceId] = useState<string>('cordoba');
@@ -64,6 +109,19 @@ export default function ClimaPage() {
     });
   }, [selectedProvinceId, searchQuery, filterType]);
 
+  // Centralized 1-hour cache & staggered sequential weather fetcher
+  const {
+    hydrated,
+    weatherByZone,
+    errorByZone,
+    activeZoneId,
+    queuedSet,
+    isSyncing,
+    syncProgress,
+    lastUpdatedAt,
+    nextUpdateAt,
+  } = useWeatherData(filteredZones);
+
   const selectedProvince = PROVINCIAS.find((p) => p.id === selectedProvinceId);
 
   // Map province id to escudo path
@@ -75,6 +133,9 @@ export default function ClimaPage() {
     return map;
   }, []);
 
+  const lastUpdatedLabel = formatLastUpdated(lastUpdatedAt);
+  const nextUpdateLabel = formatShortHourMinute(nextUpdateAt);
+
   return (
     <Layout>
       <div className="min-h-screen bg-slate-950 text-slate-100 overflow-x-hidden">
@@ -85,7 +146,7 @@ export default function ClimaPage() {
           <div className="relative max-w-5xl mx-auto text-center space-y-3 sm:space-y-4">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] sm:text-xs font-semibold uppercase tracking-wider">
               <CloudSun className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              <span>Condición de Escalada en Tiempo Real</span>
+              <span>Condición de Escalada · Actualizado cada 1 hora</span>
             </div>
 
             <h1 className="text-3xl sm:text-5xl md:text-6xl font-extrabold text-white tracking-tight leading-tight">
@@ -115,6 +176,43 @@ export default function ClimaPage() {
 
         {/* Content Container */}
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8">
+          {/* Last Updated & Safe Sync Status Bar */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-sm">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm">
+              <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center flex-shrink-0">
+                {isSyncing ? (
+                  <RefreshCw className="w-4 h-4 text-emerald-400 animate-spin" />
+                ) : (
+                  <Clock className="w-4 h-4 text-emerald-400" />
+                )}
+              </div>
+              <div className="leading-tight">
+                <span className="text-slate-400">Última vez actualizado: </span>
+                <span className="font-mono font-bold text-white">
+                  {lastUpdatedLabel ? `${lastUpdatedLabel} hs` : isSyncing || !hydrated ? 'Consultando...' : 'Sin datos aún'}
+                </span>
+                {nextUpdateLabel && !isSyncing && (
+                  <span className="text-[11px] text-slate-400 block sm:inline sm:ml-2">
+                    (Próxima actualización aprox. {nextUpdateLabel} hs)
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 text-[11px] sm:text-xs">
+              {isSyncing ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-300 font-medium">
+                  Actualizando zonas ({syncProgress.loaded}/{syncProgress.total}) con intervalos seguros
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-400">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  Caché seguro · refresco cada 1 hora
+                </span>
+              )}
+            </div>
+          </div>
+
           {/* Province Selector with Escudos - Swipeable ribbon on Mobile/Tablet */}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -312,6 +410,10 @@ export default function ClimaPage() {
                     zone={zone}
                     escudo={provinceEscudos[zone.provinciaId]}
                     isInitialExpanded={index === 0}
+                    weather={weatherByZone[zone.id] || null}
+                    loading={!hydrated || activeZoneId === zone.id}
+                    queued={queuedSet.has(zone.id)}
+                    error={errorByZone[zone.id] || null}
                   />
                 ))}
               </div>
@@ -357,7 +459,7 @@ export default function ClimaPage() {
             </div>
 
             <p className="text-[11px] text-slate-400 text-center pt-1">
-              Las condiciones se calculan con el punto de referencia meteorológico de cada zona (Windguru y satélite de alta resolución).
+              Las condiciones se actualizan automáticamente cada 1 hora con caché compartido para proteger el servicio meteorológico (Windguru y satélite de alta resolución).
             </p>
           </div>
         </div>

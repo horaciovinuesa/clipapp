@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useRef } from 'react';
 import Image from 'next/image';
 import { ClimbingZone } from '@/lib/climbingAreas';
+import { WeatherData } from './useWeatherData';
 import { 
   CloudSun, 
   CloudRain, 
@@ -22,60 +23,37 @@ import {
   Compass
 } from 'lucide-react';
 
-interface WeatherData {
-  source: string;
-  spotName?: string;
-  current: {
-    temp: number;
-    windKmH: number;
-    humidity?: number;
-    rainMm: number;
-    condition: string;
-    updatedAt: string;
-  };
-  verdict: {
-    status: 'excelente' | 'bueno' | 'regular' | 'no_recomendable';
-    score: number;
-    badgeText: string;
-    color: 'green' | 'blue' | 'amber' | 'red';
-    reason: string;
-    bestWindow: string;
-    rainAlert: string;
-  };
-  hourly: Array<{
-    time: string;
-    hour: string;
-    day: string;
-    temp: number;
-    precipMm: number;
-    precipProb: number;
-    windKmH: number;
-    gustsKmH: number;
-    condition: string;
-    isClimbable: boolean;
-  }>;
-  daily: Array<{
-    date: string;
-    dayName: string;
-    minTemp: number;
-    maxTemp: number;
-    rainSumMm: number;
-    rainProbMax: number;
-    condition: string;
-    climbingScore: number;
-  }>;
-}
-
 interface AreaWeatherCardProps {
   zone: ClimbingZone;
   escudo?: string;
   isInitialExpanded?: boolean;
+  weather: WeatherData | null;
+  loading: boolean;
+  queued?: boolean;
+  error: string | null;
 }
 
-export default function AreaWeatherCard({ zone, escudo, isInitialExpanded = false }: AreaWeatherCardProps) {
-  const [weather, setWeather] = useState<WeatherData | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+function formatShortTime(isoString?: string): string | null {
+  if (!isoString) return null;
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat('es-AR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'America/Argentina/Cordoba',
+  }).format(date);
+}
+
+export default function AreaWeatherCard({
+  zone,
+  escudo,
+  isInitialExpanded = false,
+  weather,
+  loading,
+  queued = false,
+  error,
+}: AreaWeatherCardProps) {
   const [isExpanded, setIsExpanded] = useState<boolean>(isInitialExpanded);
   const [activeTab, setActiveTab] = useState<'hourly' | 'daily'>('hourly');
 
@@ -84,39 +62,6 @@ export default function AreaWeatherCard({ zone, escudo, isInitialExpanded = fals
   const [isDragging, setIsDragging] = useState(false);
   const [startX, setStartX] = useState(0);
   const [scrollLeftState, setScrollLeftState] = useState(0);
-
-  useEffect(() => {
-    let isMounted = true;
-    async function loadWeather() {
-      setLoading(true);
-      setError(null);
-      try {
-        const params = new URLSearchParams();
-        if (zone.windguruSpotId) params.append('spotId', zone.windguruSpotId);
-        if (zone.lat) params.append('lat', zone.lat.toString());
-        if (zone.lon) params.append('lon', zone.lon.toString());
-
-        const res = await fetch(`/api/clima?${params.toString()}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        if (isMounted) {
-          setWeather(data);
-          setLoading(false);
-        }
-      } catch (err: unknown) {
-        if (isMounted) {
-          console.error(`Error loading weather for ${zone.nombre}:`, err);
-          setError('No se pudo cargar el clima');
-          setLoading(false);
-        }
-      }
-    }
-
-    loadWeather();
-    return () => {
-      isMounted = false;
-    };
-  }, [zone.windguruSpotId, zone.lat, zone.lon, zone.nombre]);
 
   // Drag-to-scroll handlers
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -187,6 +132,7 @@ export default function AreaWeatherCard({ zone, escudo, isInitialExpanded = fals
 
   const verdictStyles = getVerdictStyles(weather?.verdict.status);
   const VerdictIcon = verdictStyles.icon;
+  const updatedTimeLabel = formatShortTime(weather?.current.updatedAt);
 
   return (
     <div
@@ -225,13 +171,19 @@ export default function AreaWeatherCard({ zone, escudo, isInitialExpanded = fals
           </div>
 
           {/* Quick status badge if loaded */}
-          {!loading && weather && (
-            <div className="self-start sm:self-auto">
+          {weather && (
+            <div className="self-start sm:self-auto flex flex-col sm:items-end gap-1">
               <span
                 className={`inline-block text-xs px-2.5 py-1 rounded-full uppercase tracking-wider ${verdictStyles.badge} whitespace-nowrap shadow-sm`}
               >
                 {weather.verdict.badgeText}
               </span>
+              {updatedTimeLabel && (
+                <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-slate-500" />
+                  Act. {updatedTimeLabel} hs
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -256,15 +208,33 @@ export default function AreaWeatherCard({ zone, escudo, isInitialExpanded = fals
 
       {/* Card Body */}
       <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-4">
-        {loading ? (
-          <div className="py-12 flex flex-col items-center justify-center space-y-3">
-            <div className="w-8 h-8 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
-            <p className="text-xs text-slate-400">Consultando datos de {zone.referenciaNombre} en Windguru...</p>
+        {!weather && (loading || queued) ? (
+          <div className="py-12 flex flex-col items-center justify-center space-y-3 text-center">
+            {loading ? (
+              <>
+                <div className="w-8 h-8 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+                <p className="text-xs text-slate-400">
+                  Consultando clima de {zone.referenciaNombre}...
+                </p>
+              </>
+            ) : (
+              <>
+                <Clock className="w-7 h-7 text-slate-500 animate-pulse" />
+                <p className="text-xs text-slate-400">
+                  En cola para actualizar {zone.referenciaNombre} (intervalos seguros)...
+                </p>
+              </>
+            )}
           </div>
-        ) : error || !weather ? (
+        ) : error && !weather ? (
           <div className="py-8 text-center text-slate-400">
             <AlertTriangle className="w-8 h-8 text-amber-400 mx-auto mb-2 opacity-80" />
             <p className="text-sm">{error || 'Información no disponible temporalmente'}</p>
+          </div>
+        ) : !weather ? (
+          <div className="py-8 text-center text-slate-400">
+            <Clock className="w-7 h-7 text-slate-500 mx-auto mb-2 opacity-70" />
+            <p className="text-xs">Preparando pronóstico...</p>
           </div>
         ) : (
           <div className="space-y-4">
