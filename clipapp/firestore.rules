@@ -1,7 +1,73 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Existing Collections (preserved):
+    //   - provincias/{provincia} (+ subcollections areas/{area}, sectores/{sector})
+    //   - profiles/{userId}
+    //   - cordadas/{cordadaId}
+    //   - cordada_reports/{reportId}
+    //
+    // Collection: eventos
+    // Document ID: {eventoId} (slug or generated ID)
+    // Fields:
+    //   - id: string (optional, 1..128 chars)
+    //   - titulo: string (required, non-empty, 1..200 chars)
+    //   - descripcion: string (required, 0..5000 chars)
+    //   - imageUrl: string (required, 0..2000 chars; Storage URL or bundled asset path)
+    //   - contactNumber: string | null (optional, 0..50 chars)
+    //   - instagramUrl: string | null (optional, 0..500 chars)
+    //   - provincia: string (required, 0..100 chars)
+    //   - fechaTexto: string | null (optional, 0..150 chars)
+    //   - orden: number (required, -1000..100000)
+    //   - activo: bool (required)
+    //   - updatedAt: timestamp | null (optional, serverTimestamp)
+    //   - createdAt: timestamp (optional, immutable once set)
+    //
+    // Collections: muros, tiendas
+    // Document ID: {muroId} / {tiendaId} (slug or generated ID)
+    // Fields:
+    //   - id: string (optional, 1..128 chars)
+    //   - nombre: string (required, non-empty, 1..200 chars)
+    //   - direccion: string (required, 0..500 chars)
+    //   - googleMapsLink: string | null (optional, 0..2000 chars)
+    //   - descripcion: string (required, 0..5000 chars)
+    //   - provincia: string (required, 0..100 chars)
+    //   - images: list<string> (required, max 30 items; each item <= 2000 chars)
+    //   - links: list<map> (required, max 20 items; { type, value, label })
+    //   - orden: number (required, -1000..100000)
+    //   - activo: bool (required)
+    //   - updatedAt: timestamp | null (optional, serverTimestamp)
+    //   - createdAt: timestamp (optional, immutable once set)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
     // Helper function to check if the user is the admin (by email or phone number)
     function isAdmin() {
       return request.auth != null && (
@@ -11,17 +77,153 @@ service cloud.firestore {
       );
     }
 
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is timestamp;
+    }
+
+    function createdAtUnchanged() {
+      return !('createdAt' in resource.data) ||
+        ('createdAt' in request.resource.data &&
+         request.resource.data.createdAt == resource.data.createdAt);
+    }
+
+    function isValidSocialLink(link) {
+      let validTypes = [
+        'instagram',
+        'whatsapp',
+        'phone',
+        'telegram',
+        'facebook',
+        'twitter',
+        'web',
+        'remeras',
+        'otro'
+      ];
+      return link is map &&
+        link.keys().hasOnly(['type', 'value', 'label']) &&
+        link.keys().hasAll(['type', 'value', 'label']) &&
+        link.type is string && link.type in validTypes &&
+        link.value is string && link.value.size() <= 1000 &&
+        link.label is string && link.label.size() <= 100;
+    }
+
+    // ===============================================================
+    // Domain Validators (used in both create and update)
+    // ===============================================================
+
+    function isValidEvento(data) {
+      let allowedFields = [
+        'id',
+        'titulo',
+        'descripcion',
+        'imageUrl',
+        'contactNumber',
+        'instagramUrl',
+        'provincia',
+        'fechaTexto',
+        'orden',
+        'activo',
+        'updatedAt',
+        'createdAt'
+      ];
+      let requiredFields = [
+        'titulo',
+        'descripcion',
+        'imageUrl',
+        'provincia',
+        'orden',
+        'activo'
+      ];
+      return hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, requiredFields) &&
+        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128)) &&
+        data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 200 &&
+        data.descripcion is string && data.descripcion.size() <= 5000 &&
+        data.imageUrl is string && data.imageUrl.size() <= 2000 &&
+        isValidOptionalString(data, 'contactNumber', 50) &&
+        isValidOptionalString(data, 'instagramUrl', 500) &&
+        data.provincia is string && data.provincia.size() <= 100 &&
+        isValidOptionalString(data, 'fechaTexto', 150) &&
+        data.orden is number && data.orden >= -1000 && data.orden <= 100000 &&
+        data.activo is bool &&
+        isValidOptionalTimestamp(data, 'updatedAt') &&
+        isValidOptionalTimestamp(data, 'createdAt');
+    }
+
+    function isValidCommunityPlace(data) {
+      let allowedFields = [
+        'id',
+        'nombre',
+        'direccion',
+        'googleMapsLink',
+        'descripcion',
+        'provincia',
+        'images',
+        'links',
+        'orden',
+        'activo',
+        'updatedAt',
+        'createdAt'
+      ];
+      let requiredFields = [
+        'nombre',
+        'direccion',
+        'descripcion',
+        'provincia',
+        'images',
+        'links',
+        'orden',
+        'activo'
+      ];
+      return hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, requiredFields) &&
+        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128)) &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 200 &&
+        data.direccion is string && data.direccion.size() <= 500 &&
+        isValidOptionalString(data, 'googleMapsLink', 2000) &&
+        data.descripcion is string && data.descripcion.size() <= 5000 &&
+        data.provincia is string && data.provincia.size() <= 100 &&
+        data.images is list && data.images.size() <= 30 &&
+        (data.images.size() == 0 || (data.images[0] is string && data.images[0].size() <= 2000)) &&
+        data.links is list && data.links.size() <= 20 &&
+        (data.links.size() == 0 || isValidSocialLink(data.links[0])) &&
+        data.orden is number && data.orden >= -1000 && data.orden <= 100000 &&
+        data.activo is bool &&
+        isValidOptionalTimestamp(data, 'updatedAt') &&
+        isValidOptionalTimestamp(data, 'createdAt');
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
     // Rules for provincias, areas, and sectores (climbing info)
     match /provincias/{provincia} {
       // Cualquier persona (incluso sin login) puede ver la información de escalada
       allow read: if true;
       // Solo el Administrador puede crear, actualizar o eliminar datos de escalada
       allow write: if isAdmin();
-      
+
       match /areas/{area} {
         allow read: if true;
         allow write: if isAdmin();
-        
+
         match /sectores/{sector} {
           allow read: if true;
           allow write: if isAdmin();
@@ -33,10 +235,10 @@ service cloud.firestore {
     match /profiles/{userId} {
       // Permitimos que cualquier usuario autenticado lea los perfiles (para ver el avatar, instagram, etc. de otros escaladores)
       allow read: if request.auth != null;
-      
+
       // Solo el propio dueño del perfil o el Administrador puede crear o modificar su perfil
       allow create, update: if request.auth != null && (request.auth.uid == userId || isAdmin());
-      
+
       // Solo el dueño del perfil o el Administrador puede eliminar la cuenta
       allow delete: if request.auth != null && (request.auth.uid == userId || isAdmin());
     }
@@ -45,10 +247,10 @@ service cloud.firestore {
     match /cordadas/{cordadaId} {
       // Cualquier persona (incluso sin login) puede ver las propuestas
       allow read: if true;
-      
+
       // Solo usuarios autenticados vía SMS (Firebase Auth) pueden publicar
       allow create: if request.auth != null;
-      
+
       // Solo el dueño real del post O el Administrador (por teléfono o email) pueden borrar o actualizar publicaciones
       allow update, delete: if request.auth != null && (
         resource.data.userId == request.auth.uid ||
@@ -60,9 +262,47 @@ service cloud.firestore {
     match /cordada_reports/{reportId} {
       // Permitimos que cualquier usuario cree un reporte
       allow create: if true;
-      
+
       // Solo el Administrador puede leer o actualizar reportes por privacidad (bloqueado para la app móvil)
       allow read, update, delete: if isAdmin();
+    }
+
+    // Reglas para eventos de la comunidad de escalada
+    match /eventos/{eventoId} {
+      // Cualquier persona (incluso sin login) puede ver los eventos en la app móvil
+      allow read: if true;
+
+      // Solo el Administrador puede crear, actualizar (incluyendo actualizaciones parciales como activo/orden) o eliminar
+      allow create: if isAdmin() && isValidEvento(request.resource.data);
+      allow update: if isAdmin() && isValidEvento(request.resource.data) && createdAtUnchanged();
+      allow delete: if isAdmin();
+    }
+
+    // Reglas para muros de escalada
+    match /muros/{muroId} {
+      // Cualquier persona (incluso sin login) puede ver los muros en la app móvil
+      allow read: if true;
+
+      // Solo el Administrador puede crear, actualizar (incluyendo actualizaciones parciales como activo/orden) o eliminar
+      allow create: if isAdmin() && isValidCommunityPlace(request.resource.data);
+      allow update: if isAdmin() && isValidCommunityPlace(request.resource.data) && createdAtUnchanged();
+      allow delete: if isAdmin();
+    }
+
+    // Reglas para tiendas de escalada
+    match /tiendas/{tiendaId} {
+      // Cualquier persona (incluso sin login) puede ver las tiendas en la app móvil
+      allow read: if true;
+
+      // Solo el Administrador puede crear, actualizar (incluyendo actualizaciones parciales como activo/orden) o eliminar
+      allow create: if isAdmin() && isValidCommunityPlace(request.resource.data);
+      allow update: if isAdmin() && isValidCommunityPlace(request.resource.data) && createdAtUnchanged();
+      allow delete: if isAdmin();
+    }
+
+    // Default deny for any other unmatched collections
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

@@ -57,6 +57,25 @@ interface SectorDataInput {
   generalImageUrl?: string;
 }
 
+// Helper to generate normalized Firestore slugs matching Flutter's OfflineDataService.normalizeId
+function slugifyId(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\-\s]/g, '')
+    .replace(/[\s\-]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+const CLIMB_TYPE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'placa', label: 'Placa' },
+  { value: 'aplome', label: 'Aplome' },
+  { value: 'desplomeLeve', label: 'Desplome Leve' },
+  { value: 'desplome', label: 'Desplome' },
+];
+
 // Helper to ensure sector has a dynamic topos array and vias have topoId
 function ensureSectorTopos(sData: SectorDataInput): { topos: TopoBlock[]; vias: Route[] } {
   const topos: TopoBlock[] = Array.isArray(sData.topos)
@@ -156,7 +175,8 @@ export default function ProvinciasEditor() {
     grado: '',
     altura: '',
     chapas: 0,
-    grupo: 'General'
+    grupo: 'General',
+    climbType: 'placa'
   });
 
   // Image Zoom Modal states
@@ -488,10 +508,12 @@ export default function ProvinciasEditor() {
             windguruLink: area.windguruLink || '',
             imageUrl: area.imageUrl || '',
             howToGetImageUrl: area.howToGetImageUrl || '',
-            overviewImageUrl: area.overviewImageUrl || ''
+            overviewImageUrl: area.overviewImageUrl || '',
+            subRegion: area.subRegion || 'General'
           });
 
           for (const sector of area.sectores) {
+            const { topos, vias } = ensureSectorTopos(sector);
             // Write Sector
             const secRef = doc(db, `provincias/${prov.id}/areas/${area.id}/sectores`, sector.id);
             await setDoc(secRef, {
@@ -504,7 +526,8 @@ export default function ProvinciasEditor() {
               izquierdaImageUrl: sector.izquierdaImageUrl || '',
               centroImageUrl: sector.centroImageUrl || '',
               derechaImageUrl: sector.derechaImageUrl || '',
-              vias: sector.vias
+              topos,
+              vias
             });
           }
         }
@@ -525,10 +548,7 @@ export default function ProvinciasEditor() {
     e.preventDefault();
     if (!newProvinceName.trim()) return;
 
-    const newId = newProvinceName.toLowerCase()
-      .replace(/[^a-z0-9]/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '');
+    const newId = slugifyId(newProvinceName);
 
     const newProvObj: Province = {
       id: newId,
@@ -619,10 +639,7 @@ export default function ProvinciasEditor() {
     e.preventDefault();
     if (!newAreaName.trim() || !selectedProvinceId) return;
 
-    const newId = newAreaName.toLowerCase()
-      .replace(/[^a-z0-9]/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '');
+    const newId = slugifyId(newAreaName);
 
     const subRegionValue = newAreaSubRegion === 'Otro' 
       ? (newAreaCustomSubRegion.trim() || 'General') 
@@ -762,10 +779,7 @@ export default function ProvinciasEditor() {
     e.preventDefault();
     if (!newSectorName.trim() || !selectedProvinceId || !selectedAreaId) return;
 
-    const newId = newSectorName.toLowerCase()
-      .replace(/[^a-z0-9]/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '');
+    const newId = slugifyId(newSectorName);
 
     const newSecObj: Sector = {
       id: newId,
@@ -996,6 +1010,7 @@ export default function ProvinciasEditor() {
       grado: '6a',
       altura: '15m',
       chapas: 6,
+      climbType: 'placa',
       topoId: topoId
     };
     handleSaveSectorData({
@@ -2519,6 +2534,7 @@ export default function ProvinciasEditor() {
                                 <th className="py-2 px-3">Grado</th>
                                 <th className="py-2 px-3">Altura</th>
                                 <th className="py-2 px-3">Chapas</th>
+                                <th className="py-2 px-3">Tipo</th>
                                 <th className="py-2 px-3">Bloque / Asignación</th>
                                 <th className="py-2 px-3 text-right">Acciones</th>
                               </tr>
@@ -2526,7 +2542,7 @@ export default function ProvinciasEditor() {
                             <tbody className="divide-y divide-zinc-850/60 text-xs bg-zinc-900/30">
                               {topoVias.length === 0 ? (
                                 <tr>
-                                  <td colSpan={7} className="py-4 text-center text-zinc-500 italic text-[11px]">
+                                  <td colSpan={8} className="py-4 text-center text-zinc-500 italic text-[11px]">
                                     No hay vías asignadas a este croquis todavía.
                                   </td>
                                 </tr>
@@ -2605,6 +2621,25 @@ export default function ProvinciasEditor() {
                                           />
                                         ) : (
                                           route.chapas || '-'
+                                        )}
+                                      </td>
+                                      <td className="py-1.5 px-3 text-zinc-400">
+                                        {isEditing ? (
+                                          <select
+                                            value={routeForm.climbType || 'placa'}
+                                            onChange={(e) => setRouteForm({ ...routeForm, climbType: e.target.value })}
+                                            className="bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-xs text-white outline-none"
+                                          >
+                                            {CLIMB_TYPE_OPTIONS.map((opt) => (
+                                              <option key={opt.value} value={opt.value}>
+                                                {opt.label}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        ) : (
+                                          <span className="text-[11px] text-zinc-300">
+                                            {CLIMB_TYPE_OPTIONS.find((o) => o.value === route.climbType)?.label || route.climbType || 'Placa'}
+                                          </span>
                                         )}
                                       </td>
                                       <td className="py-1.5 px-3">

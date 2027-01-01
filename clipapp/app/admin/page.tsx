@@ -380,11 +380,11 @@ export default function Dashboard() {
               <span>Añadir Nueva Provincia</span>
             </Link>
             <Link 
-              href="/admin/provincias?action=new-sector"
+              href="/admin/comunidad"
               className="flex items-center gap-3 p-4 bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 rounded-xl transition text-sm font-semibold text-zinc-200 group"
             >
               <PlusCircle className="w-5 h-5 text-teal-400 group-hover:scale-110 transition" />
-              <span>Añadir Sector a Córdoba</span>
+              <span>Gestionar Eventos, Muros y Tiendas</span>
             </Link>
             <button
               onClick={() => {

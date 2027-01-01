@@ -13,7 +13,8 @@ import {
   LogOut, 
   Database,
   Menu,
-  X
+  X,
+  Store
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -229,6 +230,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const navItems = [
     { name: 'Dashboard', path: '/admin', icon: LayoutDashboard },
     { name: 'Provincias & Sectores', path: '/admin/provincias', icon: Map },
+    { name: 'Comunidad', path: '/admin/comunidad', icon: Store },
     { name: 'Backups & Historial', path: '/admin/backups', icon: Database },
     { name: 'Usuarios', path: '/admin/usuarios', icon: Users },
     { name: 'Salidas (Cordada)', path: '/admin/salidas', icon: Compass },
