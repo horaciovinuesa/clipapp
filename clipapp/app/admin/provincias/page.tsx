@@ -45,7 +45,8 @@ import {
   getDocs, 
   setDoc, 
   deleteDoc, 
-  updateDoc 
+  updateDoc,
+  serverTimestamp
 } from 'firebase/firestore';
 
 interface SectorDataInput {
@@ -760,7 +761,8 @@ export default function ProvinciasEditor() {
           imageUrl: updatedAreaObj.imageUrl || '',
           howToGetImageUrl: updatedAreaObj.howToGetImageUrl || '',
           overviewImageUrl: updatedAreaObj.overviewImageUrl || '',
-          subRegion: updatedAreaObj.subRegion
+          subRegion: updatedAreaObj.subRegion,
+          updatedAt: serverTimestamp()
         });
         setProvinces(updatedProvinces);
         setIsEditingArea(false);
@@ -832,6 +834,9 @@ export default function ProvinciasEditor() {
           derechaImageUrl: '',
           vias: []
         });
+        await updateDoc(doc(db, `provincias/${selectedProvinceId}/areas`, selectedAreaId), {
+          updatedAt: serverTimestamp()
+        });
         setProvinces(updatedProvinces);
         setShowAddSectorModal(false);
         setNewSectorName('');
@@ -894,6 +899,9 @@ export default function ProvinciasEditor() {
           centroImageUrl: updatedSector.centroImageUrl || '',
           derechaImageUrl: updatedSector.derechaImageUrl || '',
           vias: updatedSector.vias
+        });
+        await updateDoc(doc(db, `provincias/${selectedProvinceId}/areas`, selectedAreaId), {
+          updatedAt: serverTimestamp()
         });
         setProvinces(updatedProvinces);
         setSelectedSector(updatedSector);
@@ -1164,6 +1172,9 @@ export default function ProvinciasEditor() {
       try {
         // Delete Firestore document
         await deleteDoc(doc(db, `provincias/${selectedProvinceId}/areas/${selectedAreaId}/sectores`, sectorId));
+        await updateDoc(doc(db, `provincias/${selectedProvinceId}/areas`, selectedAreaId), {
+          updatedAt: serverTimestamp()
+        });
 
         // Delete Firebase Storage files for this sector
         const sectorStorageRef = ref(storage, `provincias/${selectedProvinceId}/${selectedAreaId}/${sectorId}`);

@@ -99,6 +99,8 @@ export default function ComunidadAdminPage() {
     provincia: 'Córdoba',
     images: [],
     links: [],
+    isSponsor: false,
+    sponsorBannerUrl: '',
     orden: 0,
     activo: true,
   });
@@ -164,6 +166,8 @@ export default function ComunidadAdminPage() {
                       label: String(l.label || ''),
                     }))
                   : [],
+                isSponsor: data.isSponsor === true,
+                sponsorBannerUrl: data.sponsorBannerUrl ? String(data.sponsorBannerUrl) : '',
                 orden: typeof data.orden === 'number' ? data.orden : 0,
                 activo: data.activo !== false,
               };
@@ -241,6 +245,8 @@ export default function ComunidadAdminPage() {
               provincia: item.provincia,
               images: item.images,
               links: item.links,
+              isSponsor: item.isSponsor === true,
+              sponsorBannerUrl: item.sponsorBannerUrl || '',
               orden: item.orden,
               activo: item.activo,
               updatedAt: serverTimestamp(),
@@ -471,6 +477,8 @@ export default function ComunidadAdminPage() {
       provincia: 'Córdoba',
       images: [],
       links: [{ type: 'instagram', value: '', label: 'Instagram' }],
+      isSponsor: false,
+      sponsorBannerUrl: '',
       orden: list.length,
       activo: true,
     });
@@ -489,6 +497,8 @@ export default function ComunidadAdminPage() {
       provincia: place.provincia || 'Córdoba',
       images: [...place.images],
       links: place.links.map((l) => ({ ...l })),
+      isSponsor: place.isSponsor === true,
+      sponsorBannerUrl: place.sponsorBannerUrl || '',
       orden: place.orden,
       activo: place.activo,
     });
@@ -526,6 +536,29 @@ export default function ComunidadAdminPage() {
     }
   };
 
+  const handleUploadSponsorBanner = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const targetId = editingPlaceId || slugifyCommunityId(placeForm.nombre || `item-${Date.now()}`);
+      const ext = file.name.split('.').pop() || 'png';
+      const storageRef = ref(
+        storage,
+        `comunidad/${placeModalCollection}/${targetId}/sponsor_${Date.now()}.${ext}`
+      );
+      await uploadBytes(storageRef, file);
+      const url = await getDownloadURL(storageRef);
+      setPlaceForm((prev) => ({ ...prev, sponsorBannerUrl: url }));
+      setToast({ text: 'Banner de sponsor subido a Storage.', type: 'success' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setToast({ text: `Error al subir banner: ${msg}`, type: 'error' });
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const handleSavePlace = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!placeForm.nombre.trim()) return;
@@ -553,6 +586,8 @@ export default function ComunidadAdminPage() {
       provincia: placeForm.provincia || 'Córdoba',
       images: placeForm.images.map((u) => u.trim()).filter(Boolean),
       links: cleanLinks,
+      isSponsor: placeForm.isSponsor === true,
+      sponsorBannerUrl: (placeForm.sponsorBannerUrl || '').trim(),
       orden: Number(placeForm.orden) || 0,
       activo: placeForm.activo,
     };
@@ -577,6 +612,8 @@ export default function ComunidadAdminPage() {
           provincia: payload.provincia,
           images: payload.images,
           links: payload.links,
+          isSponsor: payload.isSponsor === true,
+          sponsorBannerUrl: payload.sponsorBannerUrl || '',
           orden: payload.orden,
           activo: payload.activo,
           updatedAt: serverTimestamp(),
@@ -787,6 +824,11 @@ export default function ComunidadAdminPage() {
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">
                   {place.provincia}
                 </span>
+                {place.isSponsor && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold">
+                    ★ Sponsor
+                  </span>
+                )}
               </div>
               <p className="text-xs text-zinc-400 flex items-center gap-1 truncate">
                 <MapPin className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
@@ -1409,6 +1451,41 @@ export default function ComunidadAdminPage() {
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Sponsor settings */}
+              <div className="space-y-2 pt-2 border-t border-zinc-800">
+                <label className="flex items-center gap-2 text-xs font-bold text-amber-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={placeForm.isSponsor === true}
+                    onChange={(e) => setPlaceForm({ ...placeForm, isSponsor: e.target.checked })}
+                    className="accent-amber-500 w-4 h-4"
+                  />
+                  Mostrar en el carrusel de Sponsors (en pantallas de Áreas)
+                </label>
+                {placeForm.isSponsor && (
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="URL del banner sponsor (opcional; si queda vacío usa la 1ra foto)"
+                      value={placeForm.sponsorBannerUrl || ''}
+                      onChange={(e) => setPlaceForm({ ...placeForm, sponsorBannerUrl: e.target.value })}
+                      className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs text-white outline-none"
+                    />
+                    <label className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-xl text-xs font-semibold text-zinc-200 cursor-pointer flex items-center gap-1.5">
+                      {uploading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                      <span>Subir banner</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleUploadSponsorBanner}
+                        className="hidden"
+                        disabled={uploading}
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
 
               <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer pt-1">

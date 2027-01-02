@@ -41,6 +41,8 @@ service cloud.firestore {
     //   - links: list<map> (required, max 20 items; { type, value, label })
     //   - orden: number (required, -1000..100000)
     //   - activo: bool (required)
+    //   - isSponsor: bool | null (optional)
+    //   - sponsorBannerUrl: string | null (optional, 0..2000 chars)
     //   - updatedAt: timestamp | null (optional, serverTimestamp)
     //   - createdAt: timestamp (optional, immutable once set)
     //
@@ -178,6 +180,8 @@ service cloud.firestore {
         'links',
         'orden',
         'activo',
+        'isSponsor',
+        'sponsorBannerUrl',
         'updatedAt',
         'createdAt'
       ];
@@ -205,6 +209,8 @@ service cloud.firestore {
         (data.links.size() == 0 || isValidSocialLink(data.links[0])) &&
         data.orden is number && data.orden >= -1000 && data.orden <= 100000 &&
         data.activo is bool &&
+        (!('isSponsor' in data) || data.isSponsor == null || data.isSponsor is bool) &&
+        isValidOptionalString(data, 'sponsorBannerUrl', 2000) &&
         isValidOptionalTimestamp(data, 'updatedAt') &&
         isValidOptionalTimestamp(data, 'createdAt');
     }

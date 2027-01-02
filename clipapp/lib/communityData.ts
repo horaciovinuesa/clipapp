@@ -38,6 +38,8 @@ export interface CommunityPlace {
   provincia: string;
   images: string[];
   links: CommunitySocialLink[];
+  isSponsor?: boolean;
+  sponsorBannerUrl?: string;
   orden: number;
   activo: boolean;
   updatedAt?: string;
@@ -185,6 +187,8 @@ export const INITIAL_MUROS_SEED: CommunityPlace[] = [
       { type: 'telegram', value: 't.me/sample', label: 'Telegram' },
       { type: 'web', value: 'https://clipapp.com.ar', label: 'Web' },
     ],
+    isSponsor: true,
+    sponsorBannerUrl: 'lib/assets/sponsors/bannana.png',
     orden: 0,
     activo: true,
   },
@@ -212,6 +216,8 @@ export const INITIAL_MUROS_SEED: CommunityPlace[] = [
         label: 'Remeras',
       },
     ],
+    isSponsor: true,
+    sponsorBannerUrl: 'lib/assets/sponsors/roca_norte_logo.png',
     orden: 1,
     activo: true,
   },
